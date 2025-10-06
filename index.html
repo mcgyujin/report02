@@ -1,0 +1,265 @@
+import React, { useState, useEffect, useRef } from 'react';
+
+export default function OrangeVoiceGame() {
+  const [gameState, setGameState] = useState('ready'); // ready, playing, result
+  const [currentSize, setCurrentSize] = useState(50);
+  const [maxSize, setMaxSize] = useState(50);
+  const [timeLeft, setTimeLeft] = useState(10);
+  const [error, setError] = useState('');
+  
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const microphoneRef = useRef(null);
+  const animationRef = useRef(null);
+
+  const startGame = async () => {
+    try {
+      setError('');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      
+      audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+      analyserRef.current = audioContextRef.current.createAnalyser();
+      microphoneRef.current = audioContextRef.current.createMediaStreamSource(stream);
+      
+      analyserRef.current.fftSize = 256;
+      microphoneRef.current.connect(analyserRef.current);
+      
+      setGameState('playing');
+      setCurrentSize(50);
+      setMaxSize(50);
+      setTimeLeft(10);
+      
+      detectVolume();
+    } catch (err) {
+      setError('마이크 접근 권한이 필요합니다!');
+    }
+  };
+
+  const detectVolume = () => {
+    const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
+    
+    const update = () => {
+      if (gameState === 'result') return;
+      
+      analyserRef.current.getByteFrequencyData(dataArray);
+      const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
+      
+      // 볼륨을 오렌지 크기로 변환 (50px ~ 400px)
+      const size = Math.min(400, 50 + (average * 2.5));
+      setCurrentSize(size);
+      
+      setMaxSize(prev => Math.max(prev, size));
+      
+      animationRef.current = requestAnimationFrame(update);
+    };
+    
+    update();
+  };
+
+  const stopGame = () => {
+    if (animationRef.current) {
+      cancelAnimationFrame(animationRef.current);
+    }
+    if (microphoneRef.current) {
+      microphoneRef.current.disconnect();
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+    }
+    setGameState('result');
+  };
+
+  useEffect(() => {
+    let timer;
+    if (gameState === 'playing' && timeLeft > 0) {
+      timer = setInterval(() => {
+        setTimeLeft(prev => {
+          if (prev <= 1) {
+            stopGame();
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [gameState, timeLeft]);
+
+  const resetGame = () => {
+    setGameState('ready');
+    setCurrentSize(50);
+    setMaxSize(50);
+    setTimeLeft(10);
+    setError('');
+  };
+
+  const getOrangeSVG = (size) => {
+    const radius = size / 2;
+    return (
+      <div className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} viewBox="0 0 200 200">
+          <defs>
+            <radialGradient id={`orangeGradient-${size}`} cx="40%" cy="40%">
+              <stop offset="0%" style={{ stopColor: '#ffb347', stopOpacity: 1 }} />
+              <stop offset="50%" style={{ stopColor: '#ff8c42', stopOpacity: 1 }} />
+              <stop offset="100%" style={{ stopColor: '#ff6b35', stopOpacity: 1 }} />
+            </radialGradient>
+            <filter id="shadow">
+              <feDropShadow dx="0" dy="4" stdDeviation="8" floodOpacity="0.3"/>
+            </filter>
+          </defs>
+          
+          {/* 오렌지 본체 */}
+          <circle cx="100" cy="100" r="85" fill={`url(#orangeGradient-${size})`} filter="url(#shadow)" />
+          
+          {/* 오렌지 질감 */}
+          <circle cx="70" cy="70" r="8" fill="#ffb347" opacity="0.6" />
+          <circle cx="130" cy="80" r="6" fill="#ffb347" opacity="0.6" />
+          <circle cx="85" cy="130" r="7" fill="#ff8c42" opacity="0.4" />
+          <circle cx="120" cy="125" r="5" fill="#ff8c42" opacity="0.4" />
+          
+          {/* 하이라이트 */}
+          <ellipse cx="75" cy="65" rx="25" ry="20" fill="#ffe4b5" opacity="0.5" />
+          
+          {/* 잎사귀 */}
+          <ellipse cx="100" cy="20" rx="15" ry="25" fill="#4a7c59" transform="rotate(-15 100 20)" />
+          <ellipse cx="110" cy="18" rx="12" ry="22" fill="#5a9b6e" transform="rotate(15 110 18)" />
+          
+          {/* 잎맥 */}
+          <line x1="100" y1="10" x2="100" y2="35" stroke="#3d6647" strokeWidth="1.5" />
+          <line x1="110" y1="8" x2="110" y2="32" stroke="#4a7c59" strokeWidth="1.5" />
+        </svg>
+      </div>
+    );
+  };
+
+  const getSizeDescription = (size) => {
+    if (size < 100) return '귤';
+    if (size < 150) return '작은 오렌지';
+    if (size < 200) return '오렌지';
+    if (size < 250) return '큰 오렌지';
+    if (size < 300) return '자몽';
+    if (size < 350) return '멜론';
+    return '수박급!';
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-orange-50 via-yellow-50 to-orange-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        
+        {/* Ready 화면 */}
+        {gameState === 'ready' && (
+          <div className="bg-white rounded-3xl shadow-2xl p-8 text-center">
+            <h1 className="text-4xl font-bold text-orange-600 mb-4">🍊 오렌지 키우기</h1>
+            <p className="text-gray-600 mb-8 text-lg">
+              큰 소리를 내서<br />오렌지를 키워보세요!
+            </p>
+            
+            <div className="flex justify-center mb-8">
+              {getOrangeSVG(150)}
+            </div>
+            
+            <div className="bg-orange-50 rounded-2xl p-6 mb-6">
+              <p className="text-sm text-gray-700 leading-relaxed">
+                ✨ <strong>10초</strong> 동안 최대한 큰 소리를 내보세요<br />
+                🎤 가장 큰 소리일 때의 오렌지 크기가 기록됩니다<br />
+                📱 친구들과 크기를 비교해보세요!
+              </p>
+            </div>
+            
+            {error && (
+              <div className="bg-red-50 text-red-600 rounded-xl p-4 mb-4">
+                {error}
+              </div>
+            )}
+            
+            <button
+              onClick={startGame}
+              className="w-full bg-gradient-to-r from-orange-500 to-orange-600 text-white text-xl font-bold py-4 rounded-2xl hover:from-orange-600 hover:to-orange-700 transition-all transform hover:scale-105 shadow-lg"
+            >
+              시작하기
+            </button>
+          </div>
+        )}
+
+        {/* Playing 화면 */}
+        {gameState === 'playing' && (
+          <div className="bg-white rounded-3xl shadow-2xl p-8 text-center">
+            <div className="bg-gradient-to-r from-orange-500 to-red-500 text-white text-2xl font-bold py-3 px-6 rounded-2xl mb-8 inline-block">
+              ⏱️ {timeLeft}초
+            </div>
+            
+            <div className="flex justify-center items-center mb-8" style={{ minHeight: '420px' }}>
+              <div className="transition-all duration-100">
+                {getOrangeSVG(currentSize)}
+              </div>
+            </div>
+            
+            <div className="bg-gradient-to-r from-orange-100 to-yellow-100 rounded-2xl p-4">
+              <div className="text-2xl font-bold text-orange-600 mb-2">
+                현재: {Math.round(currentSize)}px
+              </div>
+              <div className="text-lg text-gray-600">
+                최고 기록: {Math.round(maxSize)}px
+              </div>
+            </div>
+            
+            <div className="mt-6 text-sm text-gray-500">
+              🎤 마이크에 대고 소리를 내보세요!
+            </div>
+          </div>
+        )}
+
+        {/* Result 화면 */}
+        {gameState === 'result' && (
+          <div className="bg-white rounded-3xl shadow-2xl p-8 text-center">
+            <div className="bg-gradient-to-r from-yellow-400 to-orange-500 text-white text-2xl font-bold py-3 px-6 rounded-2xl mb-6 inline-block">
+              🎉 완료!
+            </div>
+            
+            <h2 className="text-3xl font-bold text-orange-600 mb-6">
+              나의 오렌지
+            </h2>
+            
+            <div className="flex justify-center mb-6">
+              {getOrangeSVG(maxSize)}
+            </div>
+            
+            <div className="bg-gradient-to-br from-orange-50 to-yellow-50 rounded-2xl p-6 mb-6">
+              <div className="text-5xl font-bold text-orange-600 mb-2">
+                {Math.round(maxSize)}px
+              </div>
+              <div className="text-2xl font-semibold text-gray-700 mb-4">
+                {getSizeDescription(maxSize)}
+              </div>
+              <div className="text-sm text-gray-600">
+                친구들과 비교해보세요! 📸
+              </div>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4">
+              <button
+                onClick={resetGame}
+                className="bg-gradient-to-r from-orange-500 to-orange-600 text-white font-bold py-4 rounded-2xl hover:from-orange-600 hover:to-orange-700 transition-all transform hover:scale-105 shadow-lg"
+              >
+                다시 하기
+              </button>
+              <button
+                onClick={() => {
+                  const link = window.location.href;
+                  navigator.clipboard.writeText(link).then(() => {
+                    alert('링크가 복사되었습니다! 친구들과 공유해보세요 🍊');
+                  });
+                }}
+                className="bg-gradient-to-r from-green-500 to-green-600 text-white font-bold py-4 rounded-2xl hover:from-green-600 hover:to-green-700 transition-all transform hover:scale-105 shadow-lg"
+              >
+                공유하기
+              </button>
+            </div>
+          </div>
+        )}
+        
+      </div>
+    </div>
+  );
+}
